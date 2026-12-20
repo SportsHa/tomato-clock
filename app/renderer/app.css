@@ -70,13 +70,21 @@ body{background:var(--canvas);color:var(--ink);display:flex;justify-content:cent
   text-decoration:line-through;text-decoration-color:#C9D2D9}
 .arow .r{font-size:13.5px;color:var(--accent);cursor:pointer;font-family:var(--sans-r)}
 .empty{padding:40px 18px;text-align:center;color:#A7AFB7;font-size:13px;line-height:1.9;font-family:var(--sans-r)}
-/* 底部番茄格 */
+/* 底部进度条：一条连续渐变胶囊（右端形态＝状态语义） */
 .todaybar{height:60px;background:var(--chrome);border-top:1px solid var(--line);display:flex;align-items:center;
   padding:0 18px 0 32px;gap:12px;flex:none}
-.cells{display:flex;gap:4px;flex-wrap:nowrap;overflow:hidden}
-.cell{width:17px;height:11px;border-radius:3px;background:#E9EDF0;flex:none}
-.cell.k25{background:var(--a25)}.cell.k15{background:var(--a15c)}.cell.k5{background:var(--a5)}
-.cell.over{background:#1D5FA8}
+.cells{flex:1;min-width:0;display:flex;align-items:center;overflow:hidden}
+/* 用 .pbar 而不是 .bar：.bar 是标题栏（line 24）与统计页分布条（.dl .bar）的类名 */
+.pbar{position:relative;width:100%;height:15px;border-radius:7px;background:#E9EDF0;overflow:hidden}
+/* 渐变锚定整条轨道：只按进度裁切，颜色位置不随完成段长度伸缩 */
+.pbar .fill{position:absolute;inset:0;background-image:linear-gradient(90deg,#2C7BCB 0%,#74ADE4 45%,#AFD2F2 100%);
+  clip-path:inset(0 calc((1 - var(--frac,0)) * 100%) 0 0)}
+/* 未达标：右端直角＝还在进行；达标/超额：右端椭圆＝这一轮结束（由状态显式给圆角） */
+.pbar.done .fill{clip-path:none;border-radius:7px}
+.pbar.zero .fill{display:none}
+/* 超额：整条转绿，不画分颗细线 */
+.pbar.over .fill{background-image:linear-gradient(90deg,#2E9E5B 0%,#5DBC84 45%,#A6DCBC 100%)}
+.pbar .ln{position:absolute;top:0;bottom:0;width:1px;background:rgba(255,255,255,.25)}
 .todaytxt{font-size:13px;color:#5F6C7A;letter-spacing:.02em;font-family:var(--sans-r);white-space:nowrap}
 .todaytxt b{color:var(--ink2);font-weight:400}
 .chev{margin-left:auto;color:#B4BCC4;font-size:14px;cursor:pointer;font-family:var(--sans-r);white-space:nowrap}
@@ -407,8 +415,9 @@ body.dark .btn.g{color:var(--ink2)}
 body.dark .btn.p:hover,
 body.dark .btn.g:hover{background:#262B30}
 body.dark .link u{border-bottom-color:var(--line)}
-body.dark .cell:not(.k25):not(.k15):not(.k5){background:#2A2E33}
-body.dark .cell.over{background:#2E5C8A}
+body.dark .pbar{background:#22262A}
+body.dark .pbar .fill{background-image:linear-gradient(90deg,#3E8AD0 0%,#7FB8E9 45%,#BFDCF5 100%)}
+body.dark .pbar.over .fill{background-image:linear-gradient(90deg,#2E9E5B 0%,#63C08A 45%,#A9DEBF 100%)}
 body.dark .dl .bar{background:#262A2E}
 body.dark .seg{background:#1B1E21}
 body.dark .seg span{color:var(--muted)}

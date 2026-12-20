@@ -27,8 +27,11 @@
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function defaults() {
     return {
-      v: 1, tasks: [], pomodoros: [], timer: null,
-      settings: { goal: 8, focus: 25, rest: 5, autoRest: true, prompt: true, sound: true, notify: false, lang: 'zh', theme: 'light' }
+      v: 1, tasks: [], pomodoros: [], timer: null, breakState: { sinceLong: 0 },
+      settings: {
+        goal: 8, focus: 25, rest: 5, longRest: 20, longEvery: 4,
+        autoRest: true, prompt: true, sound: true, notify: false, lang: 'zh', theme: 'light'
+      }
     };
   }
   // 外观：light / dark（深色参照 DSH 桌面端）
@@ -99,6 +102,15 @@
     render();
   }
 
+  // 连续番茄计数：每到第 N 个（longEvery）就是长休息；跳过休息不改变计数
+  function nextBreakIsLong() {
+    const every = Math.max(1, db.settings.longEvery || 4);
+    const st = db.breakState || (db.breakState = { sinceLong: 0 });
+    st.sinceLong = (st.sinceLong || 0) + 1;
+    save();
+    return st.sinceLong % every === 0;
+  }
+
   // 主进程报时完成：记账 + 提示 + 结束弹窗（弹窗开启时由用户点按钮决定下一步）
   function onTimerDone(d) {
     const minutes = Math.round(d.totalMs / 60000);
@@ -108,42 +120,47 @@
       save();
       beep();
       notify(t('notify.focusTitle'), t('notify.focusBody', minutes));
+      const isLong = nextBreakIsLong();
+      const restMin = isLong ? (db.settings.longRest || 20) : (db.settings.rest || 5);
       if (db.settings.prompt !== false) {
         render();
         showPrompt({
           kind: 'focusEnd',
-          eyebrow: t('prompt.focusEyebrow'),
-          title: t('prompt.focusTitle'),
-          body: t('prompt.focusBody', minutes, db.settings.rest),
-          primaryLabel: t('prompt.focusPrimary', db.settings.rest),
+          long: isLong,
+          eyebrow: t(isLong ? 'prompt.longEyebrow' : 'prompt.focusEyebrow'),
+          title: t(isLong ? 'prompt.longTitle' : 'prompt.focusTitle'),
+          body: t(isLong ? 'prompt.longBody' : 'prompt.focusBody', minutes, restMin),
+          primaryLabel: t(isLong ? 'prompt.longPrimary' : 'prompt.focusPrimary', restMin),
           secondaryLabel: t('prompt.focusSecondary'),
-          hint: t('prompt.hint'),
-          minutes: db.settings.rest,
-          restMinutes: db.settings.rest,
+          hint: t(isLong ? 'prompt.hintLong' : 'prompt.hint'),
+          minutes: restMin,
+          restMinutes: restMin,
           taskId: d.taskId,
           timeoutMs: 60000
         });
         return;
       }
       if (db.settings.autoRest) {
-        api.timerStart({ taskId: d.taskId, mode: 'break', minutes: db.settings.rest }).then(s => {
+        api.timerStart({ taskId: d.taskId, mode: 'break', minutes: restMin, long: isLong }).then(s => {
           timer = s; render();
         });
         return;
       }
     } else {
+      const wasLong = !!d.long;
       beep();
-      notify(t('notify.restTitle'), t('notify.restBody'));
+      notify(t(wasLong ? 'notify.longRestTitle' : 'notify.restTitle'), t(wasLong ? 'notify.longRestBody' : 'notify.restBody'));
       if (db.settings.prompt !== false) {
         render();
         showPrompt({
           kind: 'restEnd',
-          eyebrow: t('prompt.restEyebrow'),
-          title: t('prompt.restTitle'),
-          body: t('prompt.restBody', minutes),
+          long: wasLong,
+          eyebrow: t(wasLong ? 'prompt.longRestEyebrow' : 'prompt.restEyebrow'),
+          title: t(wasLong ? 'prompt.longRestTitle' : 'prompt.restTitle'),
+          body: t(wasLong ? 'prompt.longRestBody' : 'prompt.restBody', minutes),
           primaryLabel: t('prompt.restPrimary', db.settings.focus),
           secondaryLabel: t('prompt.restSecondary'),
-          hint: t('prompt.hintRest'),
+          hint: t(wasLong ? 'prompt.longHintRest' : 'prompt.hintRest'),
           minutes: db.settings.focus,
           restMinutes: db.settings.rest,
           taskId: d.taskId,
@@ -161,17 +178,25 @@
     api.promptShow(payload).catch(() => {});
   }
 
-  // 用户在弹窗里点了按钮（或 60 秒超时自动收起的 auto）
+  // 用户在弹窗里点了按钮（或 60 秒超时自动收起的 auto / Esc 的 dismiss）
   function onPromptAction({ action, payload }) {
     if (!payload) return;
     if (payload.kind === 'focusEnd') {
       if (action === 'primary' || action === 'auto') {
-        api.timerStart({ taskId: payload.taskId, mode: 'break', minutes: payload.restMinutes }).then(s => {
+        // 开始休息（可能是长休息）
+        api.timerStart({ taskId: payload.taskId, mode: 'break', minutes: payload.restMinutes, long: !!payload.long }).then(s => {
           timer = s; render();
         });
         return;
       }
-      timer = null; render();       // 跳过休息：继续对着原任务专注
+      if (action === 'secondary') {
+        // 跳过休息 = 直接开始下一轮专注，不再要求手动点一次开始
+        api.timerStart({ taskId: payload.taskId, mode: 'focus', minutes: db.settings.focus }).then(s => {
+          timer = s; render();
+        });
+        return;
+      }
+      timer = null; render();       // Esc 收起弹窗：停在原地，不替用户选择
       return;
     }
     if (payload.kind === 'restEnd') {
@@ -278,23 +303,25 @@
   function activeTasks() { return db.tasks.filter(t => !t.archivedAt); }
   function archivedTasks() { return db.tasks.filter(t => !!t.archivedAt); }
   function taskById(id) { return db.tasks.find(t => t.id === id); }
-  function cellsHTML() {
-    const goal = db.settings.goal, tp = todayPoms();
-    const n = Math.max(goal, tp.length);
-    // 格子数随番茄数增长；宽度自动收缩，保证永不裁切（10 个以上会明显变细）
-    const gap = 4, avail = 238;
-    const w = Math.max(8, Math.min(17, Math.floor((avail - gap * (n - 1)) / n)));
-    let out = '';
-    for (let i = 0; i < n; i++) {
-      const p = tp[i];
-      let cls = 'cell';
-      if (p) cls += p.minutes >= 20 ? ' k25' : (p.minutes >= 10 ? ' k15' : ' k5');
-      const isOver = !!(p && i >= goal);
-      if (isOver) cls += ' over';                      // 超出每日目标的部分
-      const gapX = (isOver && i === goal) ? ';margin-left:8px' : '';  // 目标边界留空隙
-      out += '<div class="' + cls + '" style="width:' + w + 'px' + gapX + '"></div>';
+  // 底部进度条：一条连续渐变胶囊（不是 N 个独立方块）
+  // 完成段宽度＝今日番茄数/目标；渐变锚定整条轨道，只按进度裁切，颜色位置不随进度伸缩
+  // 右端形态＝状态：未达标直角（还在进行），达标/超额椭圆（这一轮结束）
+  function barHTML() {
+    const goal = Math.max(1, db.settings.goal || 1);
+    const n = todayPoms().length;
+    const frac = Math.min(1, n / goal);
+    const over = n > goal;
+    const done = n >= goal;
+    const cls = 'pbar' + (over ? ' over' : '') + (done ? ' done' : '') + (n ? '' : ' zero');
+    // 每颗番茄一道细线：画在相邻两颗的分界处，天然不会贴到完成段右缘
+    let lines = '';
+    if (!over) {
+      for (let i = 1; i < Math.min(n, goal); i++) {
+        lines += '<i class="ln" style="left:' + (i / goal * 100).toFixed(3) + '%"></i>';
+      }
     }
-    return out;
+    return '<div class="' + cls + '" style="--frac:' + frac.toFixed(4) + '">'
+      + '<i class="fill">' + lines + '</i></div>';
   }
 
   /* ---------- 视图：任务 ---------- */
@@ -355,7 +382,7 @@
         + '<div class="mi" data-act="resetSize">' + t('menu.resetSize') + '<span class="k">' + sc('resetSize') + '</span></div></div>' : '')
       + runningStrip()
       + '<div class="list">' + rows + archHTML + '</div>'
-      + '<div class="todaybar"><div class="cells">' + cellsHTML() + '</div>'
+      + '<div class="todaybar"><div class="cells">' + barHTML() + '</div>'
       + '<span class="todaytxt">' + t('today.sum', tp.length, db.settings.goal, Math.floor(tm / 60), tm % 60) + '</span>'
       + '<span class="chev" id="goStats">›</span></div>'
     );
@@ -462,7 +489,8 @@
     const running = !!(mine && mine.running);
     const frac = mine ? Math.max(0, Math.min(1, mine.remainingMs / mine.totalMs)) : 1;
     const active = !!(mine && (running || mine.remainingMs < mine.totalMs));
-    const stage = mode === 'break' ? (running ? t('state.rest') : t('state.paused'))
+    const stage = mode === 'break'
+      ? (running ? t(mine && mine.long ? 'state.longRest' : 'state.rest') : t('state.paused'))
       : (running ? t('state.focus') : (remaining < total ? t('state.paused') : ''));
     const primary = mine ? (running ? t('btn.pause') : t('btn.resume')) : t('btn.start');
     const tp = todayPoms();
@@ -485,7 +513,7 @@
       + '</div>'
       + '<div class="link"><u data-nav="tasks">' + t('btn.switch') + '</u> · <u data-min="15">15 ' + t('unit.min') + '</u> · <u data-min="5">5 ' + t('unit.min') + '</u></div>'
       + '</div>'
-      + '<div class="todaybar"><div class="cells">' + cellsHTML() + '</div>'
+      + '<div class="todaybar"><div class="cells">' + barHTML() + '</div>'
       + '<span class="todaytxt">' + t('today.count', tp.length + 1, db.settings.goal) + '</span>'
       + '</div>'
     );
@@ -809,6 +837,8 @@
       + '<div class="h">' + t('set.timer') + '</div>'
       + stepRow(t('set.focus'), 'focus', s.focus, t('unit.min'))
       + stepRow(t('set.rest'), 'rest', s.rest, t('unit.min'))
+      + stepRow(t('set.longRest'), 'longRest', s.longRest, t('unit.min'))
+      + stepRow(t('set.longEvery'), 'longEvery', s.longEvery, t('unit.pcs'))
       + switchRow(t('set.autoRest'), 'autoRest', s.autoRest)
       + '<div class="h">' + t('set.goal') + '</div>'
       + stepRow(t('set.dailyGoal'), 'goal', s.goal, t('unit.pcs'))
@@ -836,7 +866,7 @@
     document.getElementById('back').onclick = () => { location.hash = '#/tasks'; };
     document.querySelectorAll('[data-step]').forEach(el => el.onclick = () => {
       const k = el.dataset.step, len = el.dataset.len === '1' ? 1 : -1;
-      const bounds = { focus: [1, 120], rest: [1, 60], goal: [1, 20] }[k];
+      const bounds = { focus: [1, 120], rest: [1, 60], longRest: [5, 60], longEvery: [1, 12], goal: [1, 20] }[k];
       s[k] = Math.max(bounds[0], Math.min(bounds[1], s[k] + len));
       save(); renderSettings();
     });
@@ -959,6 +989,7 @@
     db = await api.load();
     if (!db || !db.settings) db = defaults();
     db.settings = Object.assign(defaults().settings, db.settings);
+    db.breakState = Object.assign({ sinceLong: 0 }, db.breakState || {});
     setLang(db.settings.lang || 'zh');
     applyTheme(db.settings.theme || 'light');
     if (api.setLang) api.setLang(getLang());

@@ -183,7 +183,8 @@ function snapshot() {
     mode: timer.mode,
     totalMs: timer.totalMs,
     remainingMs: Math.max(0, timer.remainingMs),
-    running: !!timer.running
+    running: !!timer.running,
+    long: !!timer.long
   };
 }
 
@@ -210,7 +211,7 @@ function onTick() {
 
 function finishTimer() {
   if (!timer) return;
-  const done = { mode: timer.mode, taskId: timer.taskId, totalMs: timer.totalMs, finishedAt: Date.now() };
+  const done = { mode: timer.mode, taskId: timer.taskId, totalMs: timer.totalMs, finishedAt: Date.now(), long: !!timer.long };
   timer = null;
   persistTimer();
   stopTicker();
@@ -219,9 +220,9 @@ function finishTimer() {
   send('timer:state', null);
 }
 
-function startTimer(taskId, mode, minutes) {
+function startTimer(taskId, mode, minutes, long) {
   const totalMs = Math.max(1000, Math.round(minutes * 60000));
-  timer = { taskId, mode: mode || 'focus', totalMs, remainingMs: totalMs, endAt: Date.now() + totalMs, running: true };
+  timer = { taskId, mode: mode || 'focus', totalMs, remainingMs: totalMs, endAt: Date.now() + totalMs, running: true, long: !!long };
   persistTimer();
   startTicker();
   updateTray();
@@ -598,7 +599,7 @@ ipcMain.handle('data:importApply', (e, file) => {
 });
 
 ipcMain.handle('timer:get', () => snapshot());
-ipcMain.handle('timer:start', (e, p) => startTimer(p.taskId, p.mode, p.minutes));
+ipcMain.handle('timer:start', (e, p) => startTimer(p.taskId, p.mode, p.minutes, p.long));
 ipcMain.handle('timer:pause', () => pauseTimer());
 ipcMain.handle('timer:resume', () => resumeTimer());
 ipcMain.handle('timer:reset', () => resetTimer());
