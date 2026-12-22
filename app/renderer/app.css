@@ -226,6 +226,12 @@ body{background:var(--canvas);color:var(--ink);display:flex;justify-content:cent
 .titlebar .wbtn.min{font-size:21px;padding-bottom:3px}
 .vbody{flex:1;display:flex;flex-direction:column;min-height:0;background:#FFFFFF}
 body.dark .vbody{background:#181A1D}
+/* ---------- 页面切换淡变（参考 RoundPie 的 0.2s ease 交叉淡变）：旧页幽灵层盖在新页上方淡出，新页在其下方显现 ---------- */
+.page-ghost{position:absolute;left:0;right:0;z-index:60;overflow:hidden;pointer-events:none;background:var(--canvas);
+  opacity:1;transition:opacity .2s ease;will-change:opacity}
+.page-ghost.out{opacity:0}
+.page-ghost>.vbody{flex:none;pointer-events:none}
+body.dark .page-ghost{background:var(--canvas)}
 
 .tb2.page .title{font-size:21px;line-height:1.4;-webkit-line-clamp:1;color:#26343F;letter-spacing:.02em}
 .tb2.page .back{font-size:21px}

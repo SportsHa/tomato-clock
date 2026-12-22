@@ -263,11 +263,52 @@
     return '<div class="titlebar"><span class="brand"></span><span class="nm">' + t('app.name') + '</span>'
       + '<span class="win"><span class="wbtn min" id="wm">−</span><span class="wbtn close" id="wx">✕</span></span></div>';
   }
+  /* ---------- 页面切换淡变（参考 RoundPie：0.2s ease 纯透明度交叉淡变） ---------- */
+  const PAGE_FADE_MS = 200;
+  let lastRoute = null;
+  let ghostTimer = null;
+  function prefersReducedMotion() {
+    try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+  }
+  function removeGhosts() {
+    Array.prototype.forEach.call(appEl.querySelectorAll('.page-ghost'), g => g.remove());
+  }
   function frame(body) {
+    const route = location.hash || '#/tasks';
+    const old = appEl.querySelector('.vbody');
+    // 只有路由真的变了才播动画：暂停/继续、计时刷新等触发的重绘（同一路由）不播，避免整页闪动
+    const animate = !!old && route !== lastRoute && !prefersReducedMotion();
+    lastRoute = route;
+    let ghost = null;
+    if (animate) {
+      const rect = old.getBoundingClientRect();
+      const clone = old.cloneNode(true);
+      clone.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));   // 幽灵层不占 id，避免与真实页面撞名
+      const srcAll = old.querySelectorAll('*'), dstAll = clone.querySelectorAll('*');
+      for (let i = 0; i < srcAll.length; i++) {
+        if (srcAll[i].scrollTop) dstAll[i].scrollTop = srcAll[i].scrollTop;   // 克隆会丢滚动位置，按下标搬过来
+        if (srcAll[i].scrollLeft) dstAll[i].scrollLeft = srcAll[i].scrollLeft;
+      }
+      clone.style.height = rect.height + 'px';
+      ghost = document.createElement('div');
+      ghost.className = 'page-ghost';
+      ghost.setAttribute('aria-hidden', 'true');
+      ghost.style.top = rect.top + 'px';
+      ghost.style.height = rect.height + 'px';
+      ghost.appendChild(clone);
+    }
+    if (animate) removeGhosts();         // 上一次性幽灵层在过渡未结束时直接替换
     appEl.innerHTML = titlebar() + '<div class="vbody">' + body + '</div>';
     const wm = document.getElementById('wm'), wx = document.getElementById('wx');
     if (wm) wm.onclick = () => api.minimize();
     if (wx) wx.onclick = () => api.close();
+    if (ghost) {
+      appEl.appendChild(ghost);
+      void ghost.offsetWidth;            // 先让起始态生效再加 .out，transition 才会真正播放
+      ghost.classList.add('out');
+      clearTimeout(ghostTimer);
+      ghostTimer = setTimeout(() => { if (ghost && ghost.parentNode) ghost.remove(); ghost = null; }, PAGE_FADE_MS + 80);
+    }
     paintTimer();
   }
   let toastTimer = null;

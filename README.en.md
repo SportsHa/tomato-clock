@@ -20,7 +20,7 @@ Full introduction (why it exists, what it does, how the work was split between t
 - **Timer**: ring countdown with pause/resume/stop; a prompt at each transition (focus end, short break end, long break end); by default a 20-minute long break follows every 4 pomodoros, both adjustable; "Skip break" starts the next focus round immediately
 - **Statistics**: week / month / year bar charts, totals, goal days, and time share per task
 - **History**: per-day list plus a heatmap of where the time went
-- **Appearance**: light / dark theme, Chinese / English UI; the bottom bar fills with today's progress (square end while in progress, rounded once the goal is met or exceeded, the whole bar turns green when over the goal)
+- **Appearance**: light / dark theme, Chinese / English UI; pages cross-fade in 0.2 s on navigation (follows the system "reduce motion" setting); the bottom bar fills with today's progress (square end while in progress, rounded once the goal is met or exceeded, the whole bar turns green when over the goal)
 - **Tray**: keeps running after the window is closed; the icon shows the remaining minutes
 - **Your data**: configurable data folder, JSON export/import, automatic backup before clearing
 
@@ -37,7 +37,7 @@ Full introduction (why it exists, what it does, how the work was split between t
 
 ## Install
 
-**Don't want to install Node.js or build it yourself?** Download `TomatoClock-Setup-1.0.11.exe` from [Releases](https://github.com/SportsHappyDream/tomato-clock/releases) and run it — it installs per user and needs no administrator rights.
+**Don't want to install Node.js or build it yourself?** Download `TomatoClock-Setup-1.0.12.exe` from [Releases](https://github.com/SportsHappyDream/tomato-clock/releases) and run it — it installs per user and needs no administrator rights.
 
 The build is not code-signed, so Windows SmartScreen may warn about an unknown publisher — choose **More info → Run anyway**.
 
